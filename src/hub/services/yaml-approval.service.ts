@@ -1,5 +1,5 @@
 import * as SDK from "azure-devops-extension-sdk";
-import { getClient, IProjectPageService, CommonServiceIds, ILocationService, IProjectInfo } from "azure-devops-extension-api";
+import { getClient, IProjectPageService, CommonServiceIds, IProjectInfo } from "azure-devops-extension-api";
 import { BuildRestClient, Build, TimelineRecord } from "azure-devops-extension-api/Build";
 import {
     PipelineApproval,
@@ -11,18 +11,13 @@ import {
     flagSupersededRuns
 } from "@src-root/hub/model/YamlApproval";
 import { chunk, mapWithConcurrency, errorMessage } from "@src-root/hub/services/async";
+import { getCollectionUrl } from "@src-root/hub/services/location.service";
 
 const APPROVALS_API_VERSION = "7.1";
 /** The approvals query has no paging; a full page means some approvals may be missing. */
 export const YAML_APPROVALS_TOP = 1000;
 const RUNS_BATCH_SIZE = 100;
 const REQUEST_CONCURRENCY = 4;
-
-async function getCollectionUrl(): Promise<string> {
-    const locationService = await SDK.getService<ILocationService>(CommonServiceIds.LocationService);
-    const url = await locationService.getServiceLocation();
-    return url.endsWith("/") ? url : url + "/";
-}
 
 function toDate(value: any): Date | undefined {
     if (!value) return undefined;

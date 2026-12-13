@@ -206,11 +206,7 @@ export default class ReleaseApprovalGrid extends React.Component<IReleaseApprova
         const rowShimmer = this.getRowShimmer(1);
         this._tableItemProvider.push(...rowShimmer);
         const approvals = await this._approvalsService.findApprovals(this._pageLength, continuationToken);
-        const promises = approvals.map(async a => {
-            await this._releaseService.getLinks(a);
-
-        });
-        await Promise.all(promises);
+        await this._releaseService.fillLinks(approvals);
         this._hasMoreItems.value = this._pageLength == approvals.length;
         this._tableItemProvider.pop();
         this._tableItemProvider.push(...approvals.filter(a => this._tableItemProvider.value.every(x => {

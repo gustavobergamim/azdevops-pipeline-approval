@@ -8,6 +8,7 @@ This extension allows you to easily view classic releases and YAML pipeline stag
 
 * New **YAML pipelines** tab: approve or reject the stages of multi-stage YAML pipelines waiting for you (see [YAML pipelines](#yaml-pipelines)).
 * The extension is now called **Pipeline Approvals Dashboard** (formerly **Releases Approval Dashboard**), and its hub **Pending Approvals** (formerly **Approve Releases**).
+* Classic releases: the release, definition and stage links now open for post-deployment approvals too.
 
 
 ## Requirements
