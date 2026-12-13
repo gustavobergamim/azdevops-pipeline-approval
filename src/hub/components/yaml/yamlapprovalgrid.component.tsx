@@ -35,7 +35,8 @@ type TableRow = YamlApprovalItem | ObservableValue<YamlApprovalItem | undefined>
 
 /**
  * Pending approvals of YAML pipeline stages (environments and other resources with an Approvals check)
- * that the signed-in user can act on, in the current project. Data loads on the first activate() call.
+ * that the signed-in user can act on, in the current project. Data loads when the grid is mounted,
+ * which the hub does the first time the YAML tab is shown.
  */
 export default class YamlApprovalGrid extends React.Component<{}> {
 
@@ -43,8 +44,9 @@ export default class YamlApprovalGrid extends React.Component<{}> {
     private _items: YamlApprovalItem[] = [];
     private _rows = new ObservableArray<TableRow>([]);
     private _selection = new ListSelection({ selectOnFocus: false, multiSelect: true });
-    private _loaded = false;
     private _loading = false;
+    private _refreshing?: Promise<void>;
+    private _queuedRefresh?: Promise<void>;
     private _messages = new ObservableArray<IGridMessage>([]);
     private _hasData = new ObservableValue<boolean>(false);
     private _isEmpty = new ObservableValue<boolean>(false);
@@ -83,6 +85,7 @@ export default class YamlApprovalGrid extends React.Component<{}> {
         ReleaseApprovalEvents.subscribe(EventType.YamlRejectSelected, this.rejectSelected);
         ReleaseApprovalEvents.subscribe(EventType.YamlApproveSingle, this.approveSingle);
         ReleaseApprovalEvents.subscribe(EventType.YamlRejectSingle, this.rejectSingle);
+        SDK.ready().then(() => this.refresh());
     }
 
     componentWillUnmount(): void {
@@ -154,17 +157,27 @@ export default class YamlApprovalGrid extends React.Component<{}> {
         );
     }
 
-    /** Called by the hub when the YAML tab is shown; loads data the first time only. */
-    async activate(): Promise<void> {
-        if (!this._loaded) {
-            await this.refresh();
+    /**
+     * Reloads the grid. A refresh asked for while one is loading runs once that one ends, so data
+     * changed in between (e.g. by an approval) is always shown; any further requests share that run.
+     */
+    refresh = (): Promise<void> => {
+        if (this._refreshing) {
+            if (!this._queuedRefresh) {
+                this._queuedRefresh = this._refreshing.then(() => {
+                    this._queuedRefresh = undefined;
+                    return this.refresh();
+                });
+            }
+            return this._queuedRefresh;
         }
+        const done = () => { this._refreshing = undefined; };
+        this._refreshing = this.load().then(done, done);
+        return this._refreshing;
     }
 
-    refresh = async (): Promise<void> => {
-        if (this._loading) return;
+    private async load(): Promise<void> {
         this._loading = true;
-        this._loaded = true;
         this._messages.removeAll();
         this._selection.clear();
         this._isEmpty.value = false;
