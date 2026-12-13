@@ -13,6 +13,8 @@ import { ReleaseApprovalEvents, EventType } from "@src-root/hub/model/ReleaseApp
 import { ReleaseApproval } from "azure-devops-extension-api/Release";
 import { FormItem } from "azure-devops-ui/FormItem";
 import { TextField, TextFieldWidth } from "azure-devops-ui/TextField";
+import { MessageCard, MessageCardSeverity } from "azure-devops-ui/MessageCard";
+import { ClassicApproval, ClassicApprovalActionResult } from "@src-root/hub/model/ClassicApproval";
 
 export interface IReleaseApprovalFormProps {
     action: ObservableValue<ReleaseApprovalAction>;
@@ -22,6 +24,7 @@ export default class ReleaseApprovalForm extends React.Component<IReleaseApprova
 
     private _releaseService: ReleaseApprovalService = new ReleaseApprovalService();
     private _isOpen: ObservableValue<boolean> = new ObservableValue<boolean>(false);
+    private _busy: ObservableValue<boolean> = new ObservableValue<boolean>(false);
     private _releases?: ArrayItemProvider<ReleaseApproval>;
     private _approvalComment = new ObservableValue<string | undefined>("");
     private _deferredDeployment: React.RefObject<FormDeferredDeployment>;
@@ -36,8 +39,9 @@ export default class ReleaseApprovalForm extends React.Component<IReleaseApprova
 
     render(): JSX.Element {
         return (
-            <Observer isDialogOpen={this._isOpen}>
-                {(props: { isDialogOpen: boolean }) => {
+            <Observer isDialogOpen={this._isOpen} busy={this._busy}>
+                {(props: { isDialogOpen: boolean, busy: boolean }) => {
+                    const skippedCount = this.getSkipped().length;
                     return props.isDialogOpen ? (
                         <Panel
                             lightDismiss={false}
@@ -46,16 +50,23 @@ export default class ReleaseApprovalForm extends React.Component<IReleaseApprova
                             footerButtonProps={[
                                 {
                                     text: "Cancel",
-                                    onClick: this.closeDialog
+                                    onClick: this.closeDialog,
+                                    disabled: props.busy
                                 },
                                 {
-                                    text: "Confirm",
+                                    text: props.busy ? "Working..." : "Confirm",
                                     onClick: this.confirmAction,
-                                    primary: true
+                                    primary: true,
+                                    disabled: props.busy
                                 }
                             ]}
                             onDismiss={this.closeDialog}>
                             <div>
+                                {skippedCount > 0
+                                    ? <MessageCard className="flex-self-stretch" severity={MessageCardSeverity.Warning}>
+                                        {`${skippedCount} of the selected approval(s) ask approvers to sign in again, which only Azure DevOps can do. They will be skipped: use "Open stage" on their rows to ${this.props.action.value.action} them on the release page.`}
+                                    </MessageCard>
+                                    : null}
                                 <Card>
                                     <div className="ms-Grid" dir="ltr">
                                         <div className="ms-Grid-row" style={{ display: "flex", maxHeight: "200px" }}>
@@ -90,11 +101,16 @@ export default class ReleaseApprovalForm extends React.Component<IReleaseApprova
     }
 
     closeDialog = () => {
+        if (this._busy.value) return;
         this._isOpen.value = false;
     }
 
+    private getSkipped(): ClassicApproval[] {
+        return this._releases ? (this._releases.value as ClassicApproval[]).filter(a => a.requiresIdentityRevalidation) : [];
+    }
+
     private confirmAction = async () => {
-        if (!this._releases) return;
+        if (!this._releases || this._busy.value) return;
         let deferredDate: Date | null = null;
         if (this.deferredDeployment
             && this.deferredDeployment.deferredDeploymentEnabled
@@ -102,13 +118,21 @@ export default class ReleaseApprovalForm extends React.Component<IReleaseApprova
             if (!this.deferredDeployment.validateDeferredDeploymentDate()) return;
             deferredDate = this.deferredDeployment.selectedDate;
         }
-        if (this.props.action.value.type == ActionType.Approve) {
-            await this._releaseService.approveAll(this._releases.value, this._approvalComment.value!, deferredDate);
-        } else {
-            await this._releaseService.rejectAll(this._releases.value, this._approvalComment.value!);
+        const action = this.props.action.value;
+        const approvals = (this._releases.value as ClassicApproval[]).filter(a => !a.requiresIdentityRevalidation);
+        const comment = this._approvalComment.value || "";
+        let results: ClassicApprovalActionResult[] = [];
+        this._busy.value = true;
+        try {
+            results = action.type == ActionType.Approve
+                ? await this._releaseService.approveAll(approvals, comment, deferredDate)
+                : await this._releaseService.rejectAll(approvals, comment);
+        } finally {
+            this._busy.value = false;
         }
         this.closeDialog();
         ReleaseApprovalEvents.fire(EventType.ClearGridSelection);
+        ReleaseApprovalEvents.fire(EventType.ClassicActionCompleted, action, results, this.getSkipped());
         setTimeout(() => ReleaseApprovalEvents.fire(EventType.RefreshGrid), 1000);
     }
 }

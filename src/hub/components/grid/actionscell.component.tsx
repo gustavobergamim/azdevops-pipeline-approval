@@ -4,6 +4,7 @@ import { ButtonGroup } from "azure-devops-ui/ButtonGroup";
 import { Button } from "azure-devops-ui/Button";
 import { ReleaseApprovalEvents, EventType } from "@src-root/hub/model/ReleaseApprovalEvents";
 import { ReleaseApproval } from "azure-devops-extension-api/Release";
+import { ClassicApproval, getStageLink } from "@src-root/hub/model/ClassicApproval";
 
 export function renderGridActionsCell(
     rowIndex: number,
@@ -34,6 +35,24 @@ export default class GridActionsCell extends React.Component<IGridActionsCellPro
     }
 
     render(): JSX.Element {
+        const approval = this.props.releaseApproval as ClassicApproval;
+        if (approval.requiresIdentityRevalidation) {
+            // Identity revalidation is only offered on Azure DevOps' own release page.
+            return (
+                <SimpleTableCell
+                    columnIndex={this.props.columnIndex}
+                    tableColumn={this.props.tableColumn}
+                    key={`col-actions-${this.props.columnIndex}-${this.props.rowIndex}`}>
+                    <Button
+                        key={"btn-open-" + approval.id}
+                        text="Open stage"
+                        iconProps={{ iconName: "NavigateExternalInline" }}
+                        tooltipProps={{ text: "This stage asks approvers to sign in again, which only Azure DevOps can do. Approve or reject it on the release page." }}
+                        href={getStageLink(approval)}
+                        target="_blank" />
+                </SimpleTableCell>
+            );
+        }
         return (
             <SimpleTableCell
                 columnIndex={this.props.columnIndex}

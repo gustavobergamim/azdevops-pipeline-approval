@@ -107,13 +107,13 @@ export default class YamlApprovalGrid extends React.Component<{}> {
                             {props.messages.map((message, index) => (
                                 <MessageCard
                                     key={"yaml-message-" + index}
-                                    className="flex-self-stretch yaml-message"
+                                    className="flex-self-stretch grid-message"
                                     severity={message.severity}
                                     onDismiss={() => this._messages.splice(index, 1)}>
                                     <div>
                                         {message.text}
                                         {message.details && message.details.length > 0 ? (
-                                            <ul className="yaml-message-details">
+                                            <ul className="grid-message-details">
                                                 {message.details.map((detail, detailIndex) =>
                                                     <li key={"yaml-message-detail-" + detailIndex}>{detail}</li>)}
                                             </ul>
