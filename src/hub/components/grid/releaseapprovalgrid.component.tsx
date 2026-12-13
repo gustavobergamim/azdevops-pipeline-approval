@@ -29,6 +29,22 @@ import { DropdownSelection, DropdownMultiSelection } from "azure-devops-ui/Utili
 import Enumerable from "linq";
 import { Button } from "azure-devops-ui/Button";
 import { ReleaseApprovalItemProvider } from "@src-root/hub/services/item-providers/release-approval.item-provider";
+import { Observer } from "azure-devops-ui/Observer";
+import { MessageCard, MessageCardSeverity } from "azure-devops-ui/MessageCard";
+import { Link } from "azure-devops-ui/Link";
+import { ActionType } from "@src-root/hub/model/ReleaseApprovalAction";
+import { ClassicApproval, ClassicApprovalActionResult, getStageLink } from "@src-root/hub/model/ClassicApproval";
+
+interface IGridMessageDetail {
+    text: string;
+    href: string;
+}
+
+interface IGridMessage {
+    severity: MessageCardSeverity;
+    text: string;
+    details: IGridMessageDetail[];
+}
 
 export interface IReleaseApprovalGridProps {
     filtersEnabled: boolean;
@@ -55,6 +71,8 @@ export default class ReleaseApprovalGrid extends React.Component<IReleaseApprova
 
     private _approvalForm: React.RefObject<ReleaseApprovalForm>;
     private _action: ObservableValue<ReleaseApprovalAction> = new ObservableValue<ReleaseApprovalAction>(ReleaseApprovalAction.Reject);
+
+    private _messages = new ObservableArray<IGridMessage>([]);
 
     private _filter: Filter = new Filter();
     private readonly FilterRelease = "release";
@@ -126,6 +144,7 @@ export default class ReleaseApprovalGrid extends React.Component<IReleaseApprova
         ReleaseApprovalEvents.subscribe(EventType.RejectSingleRelease, (approval: ReleaseApproval) => {
             this.rejectSingle(approval);
         });
+        ReleaseApprovalEvents.subscribe(EventType.ClassicActionCompleted, this.onActionCompleted);
 
         this._selection.subscribe((selection: ISelectionRange[], action: string) => {
             ReleaseApprovalEvents.fire(EventType.GridRowSelectionChanged, selection, action, this._selection.selectedCount);
@@ -137,6 +156,32 @@ export default class ReleaseApprovalGrid extends React.Component<IReleaseApprova
         return (
             <div className="flex-grow">
                 <div>
+                    <Observer messages={this._messages}>
+                        {(props: { messages: IGridMessage[] }) => (
+                            <div>
+                                {props.messages.map((message, index) => (
+                                    <MessageCard
+                                        key={"classic-message-" + index}
+                                        className="flex-self-stretch grid-message"
+                                        severity={message.severity}
+                                        onDismiss={() => this._messages.splice(index, 1)}>
+                                        <div>
+                                            {message.text}
+                                            <ul className="grid-message-details">
+                                                {message.details.map((detail, detailIndex) => (
+                                                    <li key={"classic-message-detail-" + detailIndex}>
+                                                        {detail.href
+                                                            ? <Link href={detail.href} target="_blank">{detail.text}</Link>
+                                                            : detail.text}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    </MessageCard>
+                                ))}
+                            </div>
+                        )}
+                    </Observer>
                     <ConditionalChildren renderChildren={this.props.filtersEnabled && this._tableHasData}>
                         <FilterBar className="filter-bar"
                             filter={this._filter}>
@@ -206,11 +251,7 @@ export default class ReleaseApprovalGrid extends React.Component<IReleaseApprova
         const rowShimmer = this.getRowShimmer(1);
         this._tableItemProvider.push(...rowShimmer);
         const approvals = await this._approvalsService.findApprovals(this._pageLength, continuationToken);
-        const promises = approvals.map(async a => {
-            await this._releaseService.getLinks(a);
-
-        });
-        await Promise.all(promises);
+        await this._releaseService.fillDetails(approvals);
         this._hasMoreItems.value = this._pageLength == approvals.length;
         this._tableItemProvider.pop();
         this._tableItemProvider.push(...approvals.filter(a => this._tableItemProvider.value.every(x => {
@@ -224,7 +265,7 @@ export default class ReleaseApprovalGrid extends React.Component<IReleaseApprova
         const rowShimmer = this.getRowShimmer(1);
         this._tableItemProvider.push(...rowShimmer);
         this._approvals = new ArrayItemProvider<ReleaseApproval>(await this._approvalsService.findAllApprovals());
-        await this._releaseService.fillLinks(this._approvals.value);
+        await this._releaseService.fillDetails(this._approvals.value);
         this._tableItemProvider.pop();
         this._tableItemProvider.push(...this._approvals.value);
         this._tableHasData.value = this._approvals.length > 0;
@@ -318,6 +359,39 @@ export default class ReleaseApprovalGrid extends React.Component<IReleaseApprova
     async refreshGrid(): Promise<void> {
         this._tableItemProvider.removeAll();
         await this.loadData();
+    }
+
+    /** Reports the outcome of an approve or reject from the confirmation panel, with links to each stage. */
+    private onActionCompleted = async (action: ReleaseApprovalAction, results: ClassicApprovalActionResult[], skipped: ClassicApproval[]) => {
+        const verb = action.type === ActionType.Approve ? "approved" : "rejected";
+        const failed = results.filter(result => result.error);
+        const succeeded = results.length - failed.length;
+        const describe = (approval: ClassicApproval) =>
+            `${approval.releaseDefinition.name} ${approval.release.name} (${approval.releaseEnvironment.name})`;
+
+        this._messages.removeAll();
+        if (failed.length > 0) {
+            this._messages.push({
+                severity: MessageCardSeverity.Error,
+                text: `${failed.length} release approval(s) could not be ${verb}:`,
+                details: failed.map(result => ({
+                    text: `${describe(result.approval)}: ${result.error}`,
+                    href: getStageLink(result.approval)
+                }))
+            });
+        }
+        if (skipped.length > 0) {
+            this._messages.push({
+                severity: MessageCardSeverity.Warning,
+                text: `${skipped.length} release approval(s) were skipped because the stage asks approvers to sign in again, which only Azure DevOps can do. Open them to ${action.action} them on the release page:`,
+                details: skipped.map(approval => ({ text: describe(approval), href: getStageLink(approval) }))
+            });
+        }
+        if (results.length > 0) {
+            await this.showErrorMessage(failed.length === 0
+                ? `${succeeded} release approval(s) ${verb}.`
+                : `${succeeded} release approval(s) ${verb}, ${failed.length} failed.`);
+        }
     }
 
     private approveSingle(approval: ReleaseApproval): void {

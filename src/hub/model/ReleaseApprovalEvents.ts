@@ -13,7 +13,8 @@ export declare const enum EventType {
     YamlRejectSelected = 9,
     YamlApproveSingle = 10,
     YamlRejectSingle = 11,
-    YamlSelectionChanged = 12
+    YamlSelectionChanged = 12,
+    ClassicActionCompleted = 13
 }
 
 export namespace ReleaseApprovalEvents {

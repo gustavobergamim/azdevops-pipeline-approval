@@ -1,6 +1,10 @@
 import * as SDK from "azure-devops-extension-sdk";
 import { ReleaseRestClient, ApprovalStatus, EnvironmentStatus, ReleaseApproval } from "azure-devops-extension-api/Release";
 import { getClient, IProjectPageService, CommonServiceIds, IProjectInfo } from "azure-devops-extension-api";
+import { ClassicApproval, ClassicApprovalActionResult } from "@src-root/hub/model/ClassicApproval";
+import { mapWithConcurrency, errorMessage } from "@src-root/hub/services/async";
+
+const REQUEST_CONCURRENCY = 4;
 
 export class ReleaseApprovalService {
 
@@ -37,7 +41,7 @@ export class ReleaseApprovalService {
     private async scheduleDeployment(approval: ReleaseApproval, deferredDate: Date): Promise<void> {
         const projectService = await SDK.getService<IProjectPageService>(CommonServiceIds.ProjectPageService);
         const project = await projectService.getProject();
-        if (!project) return;
+        if (!project) throw new Error("Project not found.");
         let client: ReleaseRestClient = getClient(ReleaseRestClient);
         const updateMetadata = {
             scheduledDeploymentTime: deferredDate,
@@ -51,7 +55,7 @@ export class ReleaseApprovalService {
     private async changeStatus(approval: ReleaseApproval, approvalStatus: ApprovalStatus, comment: string): Promise<void> {
         const projectService = await SDK.getService<IProjectPageService>(CommonServiceIds.ProjectPageService);
         const project = await projectService.getProject();
-        if (!project) return;
+        if (!project) throw new Error("Project not found.");
 
         let client: ReleaseRestClient = getClient(ReleaseRestClient);
         approval.status = approvalStatus;
@@ -59,8 +63,9 @@ export class ReleaseApprovalService {
         await client.updateReleaseApproval(approval, project.name, approval.id);
     }
 
-    async approveAll(approvals: ReleaseApproval[], comment: string, deferredDate?: Date | null): Promise<void> {
-        approvals.forEach(async (approval: ReleaseApproval, index: number) => await this.approve(approval, comment, deferredDate));
+    /** Approves each approval on its own (4 at a time), so one failure doesn't stop the others. */
+    async approveAll(approvals: ClassicApproval[], comment: string, deferredDate?: Date | null): Promise<ClassicApprovalActionResult[]> {
+        return this.runAll(approvals, approval => this.approve(approval, comment, deferredDate));
     }
 
     async approve(approval: ReleaseApproval, comment: string, deferredDate?: Date | null): Promise<void> {
@@ -70,8 +75,20 @@ export class ReleaseApprovalService {
         await this.changeStatus(approval, ApprovalStatus.Approved, comment);
     }
 
-    async rejectAll(approvals: ReleaseApproval[], comment: string): Promise<void> {
-        approvals.forEach(async (approval: ReleaseApproval, index: number) => await this.reject(approval, comment));
+    /** Rejects each approval on its own (4 at a time), so one failure doesn't stop the others. */
+    async rejectAll(approvals: ClassicApproval[], comment: string): Promise<ClassicApprovalActionResult[]> {
+        return this.runAll(approvals, approval => this.reject(approval, comment));
+    }
+
+    private async runAll(approvals: ClassicApproval[], action: (approval: ClassicApproval) => Promise<void>): Promise<ClassicApprovalActionResult[]> {
+        return mapWithConcurrency(approvals, REQUEST_CONCURRENCY, async (approval): Promise<ClassicApprovalActionResult> => {
+            try {
+                await action(approval);
+                return { approval };
+            } catch (error) {
+                return { approval, error: errorMessage(error) };
+            }
+        });
     }
 
     async reject(approval: ReleaseApproval, comment: string): Promise<void> {

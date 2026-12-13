@@ -8,6 +8,8 @@ This extension allows you to easily view classic releases and YAML pipeline stag
 
 * New **YAML pipelines** tab: approve or reject the stages of multi-stage YAML pipelines waiting for you (see [YAML pipelines](#yaml-pipelines)).
 * The extension is now called **Pipeline Approvals Dashboard** (formerly **Releases Approval Dashboard**), and its hub **Pending Approvals** (formerly **Approve Releases**).
+* Classic releases: the release, definition and stage links now open for post-deployment approvals too.
+* Classic releases: stages that ask approvers to sign in again (**Revalidate approver identity**) show **Open stage** instead of approve and reject, because only Azure DevOps can ask for the sign-in. Approving or rejecting several releases now waits for every request and lists any failure, with a link to its stage.
 
 
 ## Requirements
