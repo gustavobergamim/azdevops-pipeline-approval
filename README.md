@@ -1,4 +1,4 @@
-# Releases Approval Dashboard
+# Pipeline Approvals Dashboard
 
 [![Build Status](https://dev.azure.com/gustavobergamim/AzureDevOpsExtensions/_apis/build/status/PipelineApproval/PipelineApproval_GitHub_CI?branchName=master)](https://dev.azure.com/gustavobergamim/AzureDevOpsExtensions/_build/latest?definitionId=18&branchName=master)
 
@@ -20,7 +20,7 @@ Special thanks to Vinicius Moura (Microsoft MVP) for always helping with Azure D
 
 ## Contribute
 
-Contributions to **Releases Approval Dashboard** are welcome. Please fork this repo.
+Contributions to **Pipeline Approvals Dashboard** are welcome. Please fork this repo.
 
 - Submit bugs and help us verify fixes.
 - Submit pull requests for bug fixes and features and discuss existing proposals.

@@ -2,6 +2,6 @@
   "id": "pipeline-approval-dev",
   "public": false,
   "baseUri": "http://localhost:3000",
-  "name": "Releases Approval Dashboard [DEV]",
+  "name": "Pipeline Approvals Dashboard [DEV]",
   "version": "1.0.4"
 }

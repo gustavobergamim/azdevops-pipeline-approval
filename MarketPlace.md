@@ -1,6 +1,13 @@
-# Releases Approval Dashboard
+# Pipeline Approvals Dashboard
 
 This extension allows you to easily view classic releases and YAML pipeline stages that are pending approval for your user, allowing you to approve them directly from a simple grid view. You can approve them one by one or in batch.
+
+## What's new in 2.1.0
+
+> **Administrator action required:** this version asks for a new permission, **Build (read and execute)**. Azure DevOps doesn't update the extension in your organization until an organization administrator approves it (Organization settings → Extensions). See [Requirements](#requirements).
+
+* New **YAML pipelines** tab: approve or reject the stages of multi-stage YAML pipelines waiting for you (see [YAML pipelines](#yaml-pipelines)).
+* The extension is now called **Pipeline Approvals Dashboard** (formerly **Releases Approval Dashboard**), and its hub **Pending Approvals** (formerly **Approve Releases**).
 
 
 ## Requirements
@@ -14,7 +21,7 @@ Starting with version 2.1.0, the extension also asks for the **Build (read and e
 ![Extension home screen](img/extension-home-screenshot.png)
 
 1. From the Pipeline hub, select the **Pending Approvals** option
-2. The hub opens on the **YAML pipelines** tab (see [YAML pipelines](#yaml-pipelines)), or on the last tab you used. The **Classic releases** tab will display all releases pending approval
+2. The hub opens on the **Classic releases** tab, which displays all releases pending approval. If you last used the **YAML pipelines** tab (see [YAML pipelines](#yaml-pipelines)), it opens on that tab instead
 3. From each release, you can **approve** or **reject**
    **Note:** If you prefer, you can select more than one release for approval (or rejection) and select **Approve All** (**Reject All**) button.
 4. If you want/need, You can schedule deployment for later with deferred deployment feature:
@@ -31,7 +38,7 @@ The **YAML pipelines** tab lists the stages of multi-stage YAML pipeline runs, i
 
 1. Each row shows the pipeline, the run (with a link to it), the stage, the branch, who the approval is waiting on and for how long. Hover the status to read the approval instructions.
 2. Filter the list by pipeline, stage or branch.
-3. Approve or reject a single stage from its row, or select several and use **Approve Selected** or **Reject Selected**. The comment you type is saved on the approval.
+3. Approve or reject a single stage from its row, or select several and use **Approve Selected** or **Reject Selected**. The comment you type is saved on the approval. If some of them fail, the tab lists each failure and its reason, and selects again the ones that are still pending so you can retry.
 4. When a newer run of the same pipeline and branch is waiting at the same stage, the row shows **Newer run waiting**, and the confirmation panel warns you before you approve the older run.
 
 The tab doesn't list approvals you can't act on (for example, when the person who started the run can't approve it), approvals from the `ManualValidation` task (the API returns them without the run) or approvals from other projects.
