@@ -23,7 +23,11 @@ import { LocalStorageService } from "./services/local-storage.service";
 const TAB_CLASSIC = "classic";
 const TAB_YAML = "yaml";
 
-/** Renders its children once and never re-renders them, so tab switches don't reload the grids. */
+/**
+ * Renders its children once and never re-renders them, so tab switches don't reload the grids.
+ * Tabs are mounted the first time they are shown, so a grid never lays out its table while hidden
+ * and a tab the user never opens makes no REST calls.
+ */
 class StaticContent extends React.Component<{ children?: React.ReactNode }> {
   shouldComponentUpdate(): boolean {
     return false;
@@ -42,7 +46,8 @@ class Hub extends React.Component<{}> {
   private _filtersToogle = false;
   private _showMessage: ObservableValue<boolean | undefined> = new ObservableValue<boolean | undefined>(false);
   private _storageService: LocalStorageService = new LocalStorageService();
-  private _selectedTab: ObservableValue<string> = new ObservableValue<string>(TAB_YAML);
+  private _selectedTab: ObservableValue<string> = new ObservableValue<string>(TAB_CLASSIC);
+  private _openedTabs = new Set<string>();
   private _classicSelectedCount = 0;
   private _yamlSelectedCount = 0;
 
@@ -62,12 +67,6 @@ class Hub extends React.Component<{}> {
     this.toogleMessage();
     this.subscribeEvents();
     SDK.init();
-  }
-
-  componentDidMount(): void {
-    if (this._selectedTab.value === TAB_YAML) {
-      SDK.ready().then(() => this.activateYamlTab());
-    }
   }
 
   render(): JSX.Element {
@@ -99,21 +98,25 @@ class Hub extends React.Component<{}> {
           selectedTabId={this._selectedTab}
           onSelectedTabChanged={this.onSelectedTabChanged}
           tabSize={TabSize.Tall}>
-          <Tab id={TAB_YAML} name="YAML pipelines" iconProps={{ iconName: "Build" }} />
           <Tab id={TAB_CLASSIC} name="Classic releases" iconProps={{ iconName: "Rocket" }} />
+          <Tab id={TAB_YAML} name="YAML pipelines" iconProps={{ iconName: "Build" }} />
         </TabBar>
         <Observer selectedTab={this._selectedTab}>
           {(props: { selectedTab: string }) => (
             <div className="page-content page-content-top">
               <div style={props.selectedTab === TAB_CLASSIC ? undefined : { display: "none" }}>
-                <StaticContent>
-                  <ReleaseApprovalGrid ref={this._releaseGrid} filtersEnabled={this._filtersToogle} />
-                </StaticContent>
+                {this._openedTabs.has(TAB_CLASSIC) ? (
+                  <StaticContent>
+                    <ReleaseApprovalGrid ref={this._releaseGrid} filtersEnabled={this._filtersToogle} />
+                  </StaticContent>
+                ) : null}
               </div>
               <div style={props.selectedTab === TAB_YAML ? undefined : { display: "none" }}>
-                <StaticContent>
-                  <YamlApprovalGrid ref={this._yamlGrid} />
-                </StaticContent>
+                {this._openedTabs.has(TAB_YAML) ? (
+                  <StaticContent>
+                    <YamlApprovalGrid ref={this._yamlGrid} />
+                  </StaticContent>
+                ) : null}
               </div>
             </div>
           )}
@@ -127,10 +130,11 @@ class Hub extends React.Component<{}> {
     this._filtersToogle = queryString.has(this._filtersToogleKey) && JSON.parse(queryString.get(this._filtersToogleKey) || "false");
   }
 
-  /** Opens the last tab used; YAML pipelines when there is none. */
+  /** Opens YAML pipelines only if it was the last tab used; Classic releases otherwise. */
   private readSelectedTab() {
     const storedTab = this._storageService.getValue(this._selectedTabKey);
-    this._selectedTab.value = storedTab === TAB_CLASSIC ? TAB_CLASSIC : TAB_YAML;
+    this._selectedTab.value = storedTab === TAB_YAML ? TAB_YAML : TAB_CLASSIC;
+    this._openedTabs.add(this._selectedTab.value);
   }
 
   private toogleMessage() {
@@ -145,19 +149,11 @@ class Hub extends React.Component<{}> {
   };
 
   private onSelectedTabChanged = (newTabId: string) => {
+    this._openedTabs.add(newTabId);
     this._selectedTab.value = newTabId;
     this._storageService.setValue(this._selectedTabKey, newTabId);
     this.updateCommandBar();
-    if (newTabId === TAB_YAML) {
-      this.activateYamlTab();
-    }
   };
-
-  private activateYamlTab() {
-    if (this._yamlGrid.current) {
-      this._yamlGrid.current.activate();
-    }
-  }
 
   private get isYamlTab(): boolean {
     return this._selectedTab.value === TAB_YAML;

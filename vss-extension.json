@@ -1,8 +1,8 @@
 {
   "manifestVersion": 1,
   "version": "2.1.0",
-  "name": "Releases Approval Dashboard",
-  "description": "A simple way for view and approve releases",
+  "name": "Pipeline Approvals Dashboard",
+  "description": "View and approve the classic releases and YAML pipeline stages waiting for your approval, one by one or in batch",
   "publisher": "gustavobergamim",
   "demands": [
     "api-version/7.2"

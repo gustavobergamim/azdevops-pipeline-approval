@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Azure DevOps extension ("Releases Approval Dashboard") that adds a **Pending Approvals** hub under Pipelines, listing the YAML pipeline stage approvals and classic Release approvals pending for the current user and approving/rejecting them (and deferring classic releases) one by one or in batch.
+Azure DevOps extension ("Pipeline Approvals Dashboard", formerly "Releases Approval Dashboard") that adds a **Pending Approvals** hub under Pipelines, listing the YAML pipeline stage approvals and classic Release approvals pending for the current user and approving/rejecting them (and deferring classic releases) one by one or in batch.
 
 ## Stack
 

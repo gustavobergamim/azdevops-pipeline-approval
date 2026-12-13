@@ -1,5 +1,19 @@
+// azure-devops-ui makes <body> a flex row, so #root would size to its content: fill the page instead,
+// so the header and both tabs (including the YAML empty state) use the full width.
+#root {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-width: 0;
+}
+
 .yaml-message {
     margin-bottom: 1em;
+}
+
+.yaml-message-details {
+    margin: 4px 0 0;
+    padding-left: 20px;
 }
 
 .yaml-empty {

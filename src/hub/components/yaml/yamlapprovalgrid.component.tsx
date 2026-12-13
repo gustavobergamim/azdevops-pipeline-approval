@@ -29,13 +29,16 @@ import {
 interface IGridMessage {
     severity: MessageCardSeverity;
     text: string;
+    /** One line per item, e.g. the approvals that failed in a batch. */
+    details?: string[];
 }
 
 type TableRow = YamlApprovalItem | ObservableValue<YamlApprovalItem | undefined>;
 
 /**
  * Pending approvals of YAML pipeline stages (environments and other resources with an Approvals check)
- * that the signed-in user can act on, in the current project. Data loads on the first activate() call.
+ * that the signed-in user can act on, in the current project. Data loads when the grid is mounted,
+ * which the hub does the first time the YAML tab is shown.
  */
 export default class YamlApprovalGrid extends React.Component<{}> {
 
@@ -43,8 +46,9 @@ export default class YamlApprovalGrid extends React.Component<{}> {
     private _items: YamlApprovalItem[] = [];
     private _rows = new ObservableArray<TableRow>([]);
     private _selection = new ListSelection({ selectOnFocus: false, multiSelect: true });
-    private _loaded = false;
     private _loading = false;
+    private _refreshing?: Promise<void>;
+    private _queuedRefresh?: Promise<void>;
     private _messages = new ObservableArray<IGridMessage>([]);
     private _hasData = new ObservableValue<boolean>(false);
     private _isEmpty = new ObservableValue<boolean>(false);
@@ -83,6 +87,7 @@ export default class YamlApprovalGrid extends React.Component<{}> {
         ReleaseApprovalEvents.subscribe(EventType.YamlRejectSelected, this.rejectSelected);
         ReleaseApprovalEvents.subscribe(EventType.YamlApproveSingle, this.approveSingle);
         ReleaseApprovalEvents.subscribe(EventType.YamlRejectSingle, this.rejectSingle);
+        SDK.ready().then(() => this.refresh());
     }
 
     componentWillUnmount(): void {
@@ -105,7 +110,15 @@ export default class YamlApprovalGrid extends React.Component<{}> {
                                     className="flex-self-stretch yaml-message"
                                     severity={message.severity}
                                     onDismiss={() => this._messages.splice(index, 1)}>
-                                    {message.text}
+                                    <div>
+                                        {message.text}
+                                        {message.details && message.details.length > 0 ? (
+                                            <ul className="yaml-message-details">
+                                                {message.details.map((detail, detailIndex) =>
+                                                    <li key={"yaml-message-detail-" + detailIndex}>{detail}</li>)}
+                                            </ul>
+                                        ) : null}
+                                    </div>
                                 </MessageCard>
                             ))}
                         </div>
@@ -154,17 +167,27 @@ export default class YamlApprovalGrid extends React.Component<{}> {
         );
     }
 
-    /** Called by the hub when the YAML tab is shown; loads data the first time only. */
-    async activate(): Promise<void> {
-        if (!this._loaded) {
-            await this.refresh();
+    /**
+     * Reloads the grid. A refresh asked for while one is loading runs once that one ends, so data
+     * changed in between (e.g. by an approval) is always shown; any further requests share that run.
+     */
+    refresh = (): Promise<void> => {
+        if (this._refreshing) {
+            if (!this._queuedRefresh) {
+                this._queuedRefresh = this._refreshing.then(() => {
+                    this._queuedRefresh = undefined;
+                    return this.refresh();
+                });
+            }
+            return this._queuedRefresh;
         }
+        const done = () => { this._refreshing = undefined; };
+        this._refreshing = this.load().then(done, done);
+        return this._refreshing;
     }
 
-    refresh = async (): Promise<void> => {
-        if (this._loading) return;
+    private async load(): Promise<void> {
         this._loading = true;
-        this._loaded = true;
         this._messages.removeAll();
         this._selection.clear();
         this._isEmpty.value = false;
@@ -203,20 +226,53 @@ export default class YamlApprovalGrid extends React.Component<{}> {
         }
     }
 
+    /**
+     * Runs the action on each item, then reloads the grid. Items that failed are listed in one error
+     * message and, when they are still pending, selected again so they can be retried in one click.
+     */
     private execute = async (action: ReleaseApprovalAction, items: YamlApprovalItem[], comment: string): Promise<void> => {
-        const results: YamlApprovalActionResult[] = action.type === ActionType.Approve
-            ? await this._service.approveAll(items, comment)
-            : await this._service.rejectAll(items, comment);
+        const verb = action.type === ActionType.Approve ? "approved" : "rejected";
+        let results: YamlApprovalActionResult[];
+        try {
+            results = action.type === ActionType.Approve
+                ? await this._service.approveAll(items, comment)
+                : await this._service.rejectAll(items, comment);
+        } catch (error) {
+            // The service reports failures per item; this only happens if the batch couldn't start.
+            const message = errorMessage(error);
+            results = items.map(item => ({ item, error: message }));
+        }
         const failed = results.filter(result => result.error);
         const succeeded = results.length - failed.length;
-        const verb = action.type === ActionType.Approve ? "approved" : "rejected";
         await this.showToast(failed.length === 0
             ? `${succeeded} stage approval(s) ${verb}.`
             : `${succeeded} stage approval(s) ${verb}, ${failed.length} failed.`);
         await this.refresh();
-        // Added after the refresh, which clears the previous messages.
-        failed.forEach(result => this.addMessage(MessageCardSeverity.Error,
-            `${result.item.pipelineName} #${result.item.runName} (${result.item.stageName || "stage"}): ${result.error}`));
+        if (failed.length === 0) return;
+        // Added after the refresh, which clears the previous messages and the selection.
+        const stillPending = this.selectItems(failed.map(result => result.item.id));
+        const retryHint = stillPending > 0
+            ? ` ${stillPending === failed.length ? "They are" : `${stillPending} of them are`} selected again so you can retry.`
+            : "";
+        this._messages.push({
+            severity: MessageCardSeverity.Error,
+            text: `${failed.length} stage approval(s) could not be ${verb}.${retryHint}`,
+            details: failed.map(result =>
+                `${result.item.pipelineName} #${result.item.runName} (${result.item.stageName || "stage"}): ${result.error}`)
+        });
+    }
+
+    /** Selects the visible rows with the given approval ids and returns how many were found. */
+    private selectItems(ids: string[]): number {
+        const wanted = ids.map(id => id.toLowerCase());
+        let found = 0;
+        this._rows.value.forEach((row, index) => {
+            if (!(row instanceof ObservableValue) && wanted.indexOf(row.id.toLowerCase()) >= 0) {
+                this._selection.select(index, 1, true, true);
+                found++;
+            }
+        });
+        return found;
     }
 
     private getSelectedItems(): YamlApprovalItem[] {
